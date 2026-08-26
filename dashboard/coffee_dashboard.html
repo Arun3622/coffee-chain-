@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Coffee Chain — Sales Analytics Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --border:#30363d;
+    --text:#e6edf3; --muted:#8b949e;
+    --amber:#f0a04b; --caramel:#d9822b; --cream:#e7d4b5;
+    --green:#3fb950; --red:#f85149; --blue:#58a6ff;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;font-family:'Segoe UI',system-ui,sans-serif}
+  body{background:
+      radial-gradient(1000px 500px at 85% -10%, rgba(217,130,43,.14), transparent),
+      radial-gradient(800px 400px at -10% 110%, rgba(240,160,75,.08), transparent),
+      var(--bg);
+    color:var(--text); padding:32px 40px;}
+  header{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:26px;flex-wrap:wrap;gap:16px}
+  h1{font-size:26px;font-weight:700;letter-spacing:.3px}
+  h1 span{color:var(--amber)}
+  .subtitle{color:var(--muted);font-size:13px;margin-top:6px}
+  .badges{display:flex;gap:8px;flex-wrap:wrap}
+  .badge{font-size:11px;padding:5px 11px;border-radius:999px;border:1px solid var(--border);
+    background:var(--panel);color:var(--cream);white-space:nowrap}
+  .grid{display:grid;grid-template-columns:repeat(6,1fr);gap:14px;margin-bottom:14px}
+  .kpi{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:18px 20px;position:relative;overflow:hidden}
+  .kpi::before{content:'';position:absolute;top:0;left:0;width:100%;height:3px;background:linear-gradient(90deg,var(--caramel),var(--amber))}
+  .kpi .label{font-size:11px;text-transform:uppercase;letter-spacing:1.2px;color:var(--muted)}
+  .kpi .value{font-size:24px;font-weight:700;margin-top:8px;color:#fff}
+  .kpi .delta{font-size:12px;margin-top:6px;font-weight:600}
+  .up{color:var(--green)} .down{color:var(--red)}
+  .charts{display:grid;grid-template-columns:2fr 1fr;gap:14px}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:20px}
+  .card h2{font-size:14px;font-weight:600;color:var(--cream);margin-bottom:14px;display:flex;align-items:center;gap:8px}
+  .card h2::before{content:'';width:4px;height:16px;border-radius:2px;background:var(--amber);display:inline-block}
+  .full{grid-column:1/-1}
+  .chart-box{position:relative;height:280px}
+  .chart-box.sm{height:230px}
+  footer{margin-top:22px;text-align:center;color:var(--muted);font-size:12px;line-height:1.7}
+  @media(max-width:1100px){.grid{grid-template-columns:repeat(3,1fr)}.charts{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>&#9749; Coffee Chain — <span>Sales Analytics</span></h1>
+    <div class="subtitle">Sep 2025 – Aug 2026 · Ho Chi Minh City · 1,000 stores · Data simulated via pipeline business rules</div>
+    <div class="subtitle" style="margin-top:4px">Prepared by <b style="color:var(--amber)">Arun Prajapti</b> · 20 Aug 2026</div>
+  </div>
+  <div class="badges">
+    <span class="badge">Airflow</span><span class="badge">PySpark</span><span class="badge">Delta Lake</span>
+    <span class="badge">MinIO S3</span><span class="badge">Kafka CDC</span><span class="badge">Redis</span>
+    <span class="badge">Deequ DQ</span>
+  </div>
+</header>
+
+<div class="grid">
+  <div class="kpi"><div class="label">Total Revenue</div><div class="value" id="k-rev"></div><div class="delta" id="k-mom"></div></div>
+  <div class="kpi"><div class="label">Orders</div><div class="value" id="k-ord"></div></div>
+  <div class="kpi"><div class="label">Avg Order Value</div><div class="value" id="k-aov"></div></div>
+  <div class="kpi"><div class="label">Items Sold</div><div class="value" id="k-items"></div></div>
+  <div class="kpi"><div class="label">Active Customers</div><div class="value" id="k-cust"></div></div>
+  <div class="kpi"><div class="label">Stores · Products</div><div class="value" id="k-stores"></div></div>
+</div>
+
+<div class="charts">
+  <div class="card full"><h2>Monthly Revenue &amp; Orders Trend</h2><div class="chart-box"><canvas id="c-trend"></canvas></div></div>
+  <div class="card"><h2>Revenue by Category</h2><div class="chart-box"><canvas id="c-cat"></canvas></div></div>
+  <div class="card"><h2>Top 10 Products by Revenue</h2><div class="chart-box sm"><canvas id="c-prod"></canvas></div></div>
+  <div class="card"><h2>Revenue by Hour of Day</h2><div class="chart-box sm"><canvas id="c-hour"></canvas></div></div>
+  <div class="card"><h2>Payment Methods</h2><div class="chart-box sm"><canvas id="c-pay"></canvas></div></div>
+  <div class="card"><h2>Revenue by District (Top 8)</h2><div class="chart-box sm"><canvas id="c-dist"></canvas></div></div>
+  <div class="card"><h2>Weekday Revenue Pattern</h2><div class="chart-box sm"><canvas id="c-week"></canvas></div></div>
+  <div class="card"><h2>Customer Tiers</h2><div class="chart-box sm"><canvas id="c-tier"></canvas></div></div>
+</div>
+
+<footer>
+  End-to-end data platform: MySQL → Airflow-orchestrated PySpark ETL (Bronze/Silver Parquet on MinIO, Gold Delta Lake with SCD-2 dims)<br>
+  + Realtime CDC: Debezium → Kafka → Redis order assembly · Data quality gates via PyDeequ · Built with Python + Chart.js<br>
+  <b style="color:var(--cream)">Arun Prajapti</b> · 20 Aug 2026
+</footer>
+
+<script>
+const D = {"kpis": {"revenue": 2405630000, "orders": 34114, "aov": 70517, "items": 52949, "customers": 31327, "stores": 1000, "products": 24, "revMom": 7.7}, "monthly": {"labels": ["Sep 2025", "Oct 2025", "Nov 2025", "Dec 2025", "Jan 2026", "Feb 2026", "Mar 2026", "Apr 2026", "May 2026", "Jun 2026", "Jul 2026", "Aug 2026"], "revenue": [127.5, 149.5, 154.1, 172.0, 192.7, 176.8, 212.8, 214.3, 239.6, 236.4, 255.1, 274.8], "orders": [1837, 2110, 2179, 2426, 2698, 2554, 3053, 3038, 3361, 3374, 3634, 3850]}, "categories": {"labels": ["Coffee", "Cake", "Tea", "Juice", "Yogurt"], "revenue": [680.6, 534.6, 410.2, 399.7, 380.5]}, "topProducts": {"labels": ["Tiramisu", "Cold Brew Orange", "Cold Brew Lemon", "Jasmine Tea with Creamcheese", "Matcha Cheesecake", "Cold Brew", "Passion Fruit Mousse", "Egg Coffee", "Watermelon Juice", "Lychee Tea"], "revenue": [127.2, 124.8, 118.1, 111.7, 108.7, 106.2, 105.6, 102.5, 102.3, 101.5]}, "hourly": {"labels": ["6:00", "7:00", "8:00", "9:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00", "19:00", "20:00", "21:00"], "revenue": [80.5, 190.4, 263.4, 208.0, 192.8, 155.3, 216.9, 184.7, 165.1, 184.2, 160.8, 135.7, 105.2, 81.5, 51.9, 29.1]}, "payments": {"labels": ["Cash", "Credit", "Bank Transfer"], "revenue": [719.2, 357.8, 1328.7]}, "districts": {"labels": ["D1, Ho", "D2, Ho", "D3, Ho", "DNinh Kieu, Can", "DHoan Kiem, Hanoi", "D5, Ho", "D6, Ho", "D4, Ho"], "revenue": [236.1, 197.0, 192.3, 189.2, 168.1, 167.7, 151.4, 144.3]}, "tiers": {"labels": ["regular", "gold", "silver", "diamond"], "counts": [65859, 65681, 65438, 3022]}, "weekday": {"labels": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], "revenue": [317.5, 318.7, 321.5, 326.9, 322.6, 392.5, 405.9]}};
+
+const fmtM = v => '\u20AB' + v.toLocaleString('en-US', {maximumFractionDigits:1}) + 'M';
+const fmtK = v => '\u20AB' + Math.round(v/1000).toLocaleString() + 'K';
+const fmtInt = v => v.toLocaleString('en-US');
+
+document.getElementById('k-rev').textContent = fmtM(D.kpis.revenue/1e6);
+const momEl = document.getElementById('k-mom');
+momEl.textContent = (D.kpis.revMom >= 0 ? '\u25B2 +' : '\u25BC ') + D.kpis.revMom + '% MoM';
+momEl.className = 'delta ' + (D.kpis.revMom >= 0 ? 'up' : 'down');
+document.getElementById('k-ord').textContent = fmtInt(D.kpis.orders);
+document.getElementById('k-aov').textContent = fmtK(D.kpis.aov);
+document.getElementById('k-items').textContent = fmtInt(D.kpis.items);
+document.getElementById('k-cust').textContent = fmtInt(D.kpis.customers);
+document.getElementById('k-stores').textContent = D.kpis.stores + ' \u00B7 ' + D.kpis.products;
+
+Chart.defaults.color = '#8b949e';
+Chart.defaults.borderColor = '#30363d';
+Chart.defaults.font.family = "'Segoe UI', system-ui, sans-serif";
+
+const AMBER='#f0a04b', CARAMEL='#d9822b', CREAM='#e7d4b5', BLUE='#58a6ff', GREEN='#3fb950', PURPLE='#bc8cff';
+const PALETTE=[AMBER,CARAMEL,CREAM,BLUE,GREEN,PURPLE,'#ff7b72','#79c0ff'];
+
+new Chart(document.getElementById('c-trend'), {
+  data:{ labels:D.monthly.labels, datasets:[
+    {type:'bar', label:'Revenue (\u20AB millions)', data:D.monthly.revenue,
+     backgroundColor:'rgba(240,160,75,.55)', borderColor:AMBER, borderWidth:1.5,
+     borderRadius:6, yAxisID:'y'},
+    {type:'line', label:'Orders', data:D.monthly.orders, borderColor:BLUE,
+     backgroundColor:'rgba(88,166,255,.12)', fill:true, tension:.35,
+     pointRadius:3, yAxisID:'y1'}
+  ]},
+  options:{responsive:true, maintainAspectRatio:false, interaction:{mode:'index',intersect:false},
+    plugins:{legend:{labels:{usePointStyle:true,pointStyle:'circle'}}},
+    scales:{y:{ticks:{callback:v=>v+'M'}, grid:{color:'#21262d'}},
+            y1:{position:'right', grid:{drawOnChartArea:false}}}}
+});
+
+new Chart(document.getElementById('c-cat'), {
+  type:'doughnut',
+  data:{labels:D.categories.labels, datasets:[{data:D.categories.revenue,
+    backgroundColor:PALETTE, borderColor:'#0d1117', borderWidth:3}]},
+  options:{responsive:true, maintainAspectRatio:false, cutout:'62%',
+    plugins:{legend:{position:'right'}, tooltip:{callbacks:{
+      label:c=>c.label+': '+fmtM(c.parsed)}}}}
+});
+
+new Chart(document.getElementById('c-prod'), {
+  type:'bar',
+  data:{labels:D.topProducts.labels, datasets:[{data:D.topProducts.revenue,
+    backgroundColor:AMBER, borderRadius:5}]},
+  options:{indexAxis:'y', responsive:true, maintainAspectRatio:false,
+    plugins:{legend:{display:false}},
+    scales:{x:{ticks:{callback:v=>v+'M'}, grid:{color:'#21262d'}}, y:{grid:{display:false}}}}
+});
+
+new Chart(document.getElementById('c-hour'), {
+  type:'line',
+  data:{labels:D.hourly.labels, datasets:[{label:'Revenue (M \u20AB)', data:D.hourly.revenue,
+    borderColor:GREEN, backgroundColor:'rgba(63,185,80,.15)', fill:true, tension:.4, pointRadius:2}]},
+  options:{responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}},
+    scales:{x:{ticks:{maxTicksLimit:9}}, y:{grid:{color:'#21262d'}}}}
+});
+
+new Chart(document.getElementById('c-pay'), {
+  type:'doughnut',
+  data:{labels:D.payments.labels, datasets:[{data:D.payments.revenue,
+    backgroundColor:[CREAM,BLUE,CARAMEL], borderColor:'#0d1117', borderWidth:3}]},
+  options:{responsive:true, maintainAspectRatio:false, cutout:'62%',
+    plugins:{legend:{position:'bottom'}, tooltip:{callbacks:{label:c=>c.label+': '+fmtM(c.parsed)}}}}
+});
+
+new Chart(document.getElementById('c-dist'), {
+  type:'bar',
+  data:{labels:D.districts.labels, datasets:[{data:D.districts.revenue,
+    backgroundColor:PURPLE, borderRadius:5}]},
+  options:{indexAxis:'y', responsive:true, maintainAspectRatio:false,
+    plugins:{legend:{display:false}},
+    scales:{x:{ticks:{callback:v=>v+'M'}, grid:{color:'#21262d'}}, y:{grid:{display:false}}}}
+});
+
+new Chart(document.getElementById('c-week'), {
+  type:'bar',
+  data:{labels:D.weekday.labels, datasets:[{data:D.weekday.revenue,
+    backgroundColor:D.weekday.labels.map(d=>['Sat','Sun'].includes(d)?CARAMEL:'rgba(240,160,75,.45)'),
+    borderRadius:5}]},
+  options:{responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}},
+    scales:{y:{ticks:{callback:v=>v+'M'}, grid:{color:'#21262d'}}, x:{grid:{display:false}}}}
+});
+
+new Chart(document.getElementById('c-tier'), {
+  type:'doughnut',
+  data:{labels:D.tiers.labels.map(t=>t[0].toUpperCase()+t.slice(1)), datasets:[{data:D.tiers.counts,
+    backgroundColor:['#8b949e','#79c0ff',CARAMEL,AMBER], borderColor:'#0d1117', borderWidth:3}]},
+  options:{responsive:true, maintainAspectRatio:false, cutout:'62%',
+    plugins:{legend:{position:'right'}}}
+});
+</script>
+</body>
+</html>
